@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hermes-bale-gateway"
+version = "0.1.0"
+description = "Bale platform specialization of Hermes Agent's Telegram adapter"
+requires-python = ">=3.11"
+license = "MIT"
+dependencies = ["python-telegram-bot>=22.8,<23"]
+
+[tool.setuptools.package-data]
+bale_gateway = ["plugin.yaml"]
+
+[tool.setuptools.packages.find]
+include = ["bale_gateway*"]

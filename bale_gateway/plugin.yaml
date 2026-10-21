@@ -1,0 +1,16 @@
+name: bale-gateway
+label: Bale Gateway
+kind: platform
+version: 0.1.0
+description: Personal Bale bot gateway using Hermes' Telegram adapter with Bale-specific transport and authorization.
+requires_env:
+  - name: BALE_BOT_TOKEN
+    description: Token issued by BotFather inside Bale
+    prompt: Bale bot token
+    password: true
+    url: https://ble.ir/botfather
+optional_env:
+  - name: BALE_ALLOWED_USERS
+    description: Comma-separated numeric owner IDs; an empty list denies access
+    prompt: Allowed Bale user IDs
+    password: false

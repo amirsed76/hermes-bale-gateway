@@ -1,0 +1,6 @@
+This plugin subclasses the Telegram adapter from NousResearch/hermes-agent.
+Hermes Agent is Copyright (c) 2025 Nous Research, licensed under the MIT License.
+The installed Hermes source and its LICENSE remain the source of that adapter.
+No copy of Hermes core is vendored into this project.
+
+python-telegram-bot is a separate dependency; its own license applies.
