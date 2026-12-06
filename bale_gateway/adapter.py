@@ -17,6 +17,7 @@ from plugins.platforms.telegram.adapter import TelegramAdapter
 from plugins.platforms.telegram.update_admission import TelegramApplication
 
 from .client import BaleBot, request_pair, safe_error
+from .mention_groups import MentionGroup, tagged_question
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +55,13 @@ class BaleAdapter(TelegramAdapter):
         super().__init__(replace(config, extra=extra))
         self.platform = Platform("bale")
         self._allowed_users = allowed_users(config)
+        self._mention_groups = {}
+        for group_id, settings in extra.get("mention_groups", {}).items():
+            if not str(group_id).removeprefix("-").isdecimal():
+                raise ValueError("Bale mention_groups requires numeric chat IDs")
+            self._mention_groups[str(group_id)] = MentionGroup(
+                settings, get_scoped_secret("OPENAI_API_KEY", ""))
+        self._mention_monitor_tasks = []
         self._approval_counter = itertools.count(secrets.randbits(40))
         self._reply_to_mode = "first"
         self._update_receipt_dir = self._update_receipt_dir / "bale"
@@ -104,10 +112,45 @@ class BaleAdapter(TelegramAdapter):
         pass  # Telegram menus/topics/presence are not Bale's documented API.
 
     def _register_handlers(self, app):
+        app.add_handler(MessageHandler(filters.ChatType.GROUPS & filters.TEXT, self._handle_group_mention))
         app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, self._handle_text_message))
         app.add_handler(MessageHandler(filters.COMMAND, self._handle_command))
         app.add_handler(CallbackQueryHandler(self._handle_bale_callback))
         app.add_handler(MessageHandler(~filters.TEXT, self._unsupported_media))
+
+    async def _handle_group_mention(self, update, context):
+        message = update.effective_message
+        group = self._mention_groups.get(str(message.chat.id))
+        if group is None:
+            return
+        question = tagged_question(message, self._bot.username, self._allowed_users)
+        if question is None:
+            return
+        if not question:
+            question = "آخرین وضعیت هشدارهای سرویس چیست؟"
+        replied = message.reply_to_message
+        previous = ""
+        if replied and replied.from_user and replied.from_user.id == self._bot.id:
+            previous = replied.text or ""
+        async with group.lock:
+            answer = await group.answer(question, previous)
+            result = await super().send(str(message.chat.id), answer, reply_to=str(message.message_id))
+        if result.success:
+            self._accept_update()
+        else:
+            logger.warning("Bale mention reply could not be sent")
+
+    async def send(self, chat_id, content, reply_to=None, metadata=None):
+        if str(chat_id) in self._mention_groups:
+            return SendResult(success=False, error="Bale group replies require an authorized mention")
+        return await super().send(chat_id, content, reply_to, metadata)
+
+    async def disconnect(self):
+        for task in self._mention_monitor_tasks:
+            task.cancel()
+        await asyncio.gather(*self._mention_monitor_tasks, return_exceptions=True)
+        self._mention_monitor_tasks.clear()
+        await super().disconnect()
 
     async def _unsupported_media(self, update, context):
         msg = update.effective_message
@@ -151,6 +194,9 @@ class BaleAdapter(TelegramAdapter):
             await self._start_polling_mode(is_reconnect=is_reconnect)
             self._mark_connected()
             self._note_bot_username(self._bot.username)
+            self._mention_monitor_tasks = [
+                asyncio.create_task(group.poll()) for group in self._mention_groups.values()
+            ]
             self._restart_task_attr("_polling_heartbeat_task", self._polling_heartbeat_loop())
             logger.info("Bale connected via long polling")
             return True
